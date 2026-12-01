@@ -24,27 +24,26 @@ class Application {
     private static void createThreadCallback(int i, String pathBase, long count, int min, int max, List<Thread> threads)
     {
         var tg = new TextGenerator("%s-%d".formatted(pathBase, i + 1), new Random(), count, min, max);
-        var t = new Thread(tg);
+        var t = new Thread(tg, "thread-%d".formatted(i + 1));
 
         threads.add(t);
     }
 
-    private static void joinThreadCallback(Thread thread)
+    private static void joinThreadCallback(Thread thread, long duration, String pathBase)
     {
         try {
-            thread.join();
+            thread.join(duration);
+            if (!thread.isAlive()) {
+                var name = thread.getName();
+                var path = Path.of("%s-%s".formatted(pathBase, name.substring(name.lastIndexOf('-') + 1)));
+
+                Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));
+            }
+            else
+                Console.writeLine("%s not completed yet", thread.getName());
         }
         catch (InterruptedException ignore) {
 
-        }
-    }
-
-    private static void printLengthCallback(int i, String pathBase)
-    {
-        try {
-            var path = Path.of("%s-%d".formatted(pathBase, i + 1));
-
-            Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));
         }
         catch (IOException e) {
             Console.Error.writeLine("IO error occurred while printing size:%s", e.getMessage());
@@ -54,19 +53,19 @@ class Application {
     public static void run(String[] args)
     {
         try {
-            checkLengthEquals(args.length, 5, "Wrong number of arguments");
+            checkLengthEquals(args.length, 6, "Wrong number of arguments");
             var numberOfFiles = Integer.parseInt(args[1]);
             var count = Long.parseLong(args[2]);
             var min = Integer.parseInt(args[3]);
             var max = Integer.parseInt(args[4]);
             var threads = new ArrayList<Thread>();
+            var duration = Long.parseLong(args[5]);
 
             IntStream.range(0, numberOfFiles)
                     .forEach(i -> createThreadCallback(i, args[0], count, min, max, threads));
 
             threads.forEach(Thread::start);
-            threads.forEach(Application::joinThreadCallback);
-            IntStream.range(0, numberOfFiles).forEach(i -> printLengthCallback(i, args[0]));
+            threads.forEach(t -> new Thread(() -> joinThreadCallback(t, duration,  args[0])).start());
         }
         catch (NumberFormatException ignore) {
             Console.Error.writeLine("Invalid values!...");

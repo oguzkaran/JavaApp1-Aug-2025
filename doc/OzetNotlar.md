@@ -18143,7 +18143,135 @@ class TextGenerator implements Runnable {
 }
 ```
 
-join metodunun parametreli overload'ları en fazla ne kadar bekleyeceği süreyi alır. Bu süre içerisinde thread sonlanırsa join çağrısı da sonlanır. Bu süre içerisinde beklenen thread sonlanmazsa join yine sonlanır.
+join metodunun milisaniye parametreli overload'u en fazla bekleyeceği süreyi alır. Bu süre içerisinde thread sonlanırsa join çağrısı da sonlanır. Bu süre içerisinde beklenen thread sonlanmazsa join yine sonlanır. Bir thread'in yaşıyor (yani sonlanmadığı) olup olmadığı **isAlive** metodu ile elde edilebilir. Bu durumda, süreli join metotları ile bekleme durumunda beklemenin süre dolmasından mı yoksa beklenen thread'in sonlanmasından dolayı mı tamamlandığı bilgisi tipik olarak isAlive metodu ile kontrol edilebilir.
+
+Aşağıdaki örneği inceleyiniz
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+import org.csystem.util.string.StringUtil;  
+  
+import java.io.BufferedWriter;  
+import java.io.IOException;  
+import java.io.UncheckedIOException;  
+import java.nio.file.Files;  
+import java.nio.file.Path;  
+import java.nio.file.StandardOpenOption;  
+import java.util.ArrayList;  
+import java.util.List;  
+import java.util.Random;  
+import java.util.random.RandomGenerator;  
+import java.util.stream.IntStream;  
+import java.util.stream.LongStream;  
+  
+import static com.karandev.io.util.console.CommandLineArgs.checkLengthEquals;  
+  
+@Slf4j  
+class Application {  
+    private static void createThreadCallback(int i, String pathBase, long count, int min, int max, List<Thread> threads)  
+    {  
+        var tg = new TextGenerator("%s-%d".formatted(pathBase, i + 1), new Random(), count, min, max);  
+        var t = new Thread(tg, "thread-%d".formatted(i + 1));  
+  
+        threads.add(t);  
+    }  
+  
+    private static void joinThreadCallback(Thread thread, long duration, String pathBase)  
+    {  
+        try {
+            thread.join(duration);  
+            if (!thread.isAlive()) {  
+                var name = thread.getName();  
+                var path = Path.of("%s-%s".formatted(pathBase, name.substring(name.lastIndexOf('-') + 1)));  
+  
+                Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));  
+            }  
+            else  
+                Console.writeLine("%s not completed yet", thread.getName());  
+        }  
+        catch (InterruptedException ignore) {  
+  
+        }  
+        catch (IOException e) {  
+            Console.Error.writeLine("IO error occurred while printing size:%s", e.getMessage());  
+        }  
+    }  
+  
+    public static void run(String[] args)  
+    {  
+        try {  
+            checkLengthEquals(args.length, 6, "Wrong number of arguments");  
+            var numberOfFiles = Integer.parseInt(args[1]);  
+            var count = Long.parseLong(args[2]);  
+            var min = Integer.parseInt(args[3]);  
+            var max = Integer.parseInt(args[4]);  
+            var threads = new ArrayList<Thread>();  
+            var duration = Long.parseLong(args[5]);  
+  
+            IntStream.range(0, numberOfFiles)  
+                    .forEach(i -> createThreadCallback(i, args[0], count, min, max, threads));  
+  
+            threads.forEach(Thread::start);  
+            threads.forEach(t -> new Thread(() -> joinThreadCallback(t, duration,  args[0])).start());  
+        }  
+        catch (NumberFormatException ignore) {  
+            Console.Error.writeLine("Invalid values!...");  
+        }  
+        catch (UncheckedIOException e) {  
+            Console.Error.writeLine("IO Error occurred :%s", e.getMessage());  
+        }  
+        catch (Exception e) {  
+            Console.Error.writeLine("Error occurred :%s", e.getMessage());  
+        }  
+    }  
+}  
+  
+class TextGenerator implements Runnable {  
+    private final String m_path;  
+    private final RandomGenerator m_randomGenerator;  
+    private final long m_count;  
+    private final int m_min;  
+    private final int m_max;  
+  
+    private void generateCallback(BufferedWriter bw)  
+    {  
+        try {  
+            bw.write("%s\r\n".formatted(StringUtil.randomTextTR(m_randomGenerator, m_randomGenerator.nextInt(m_min, m_max + 1))));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e);  
+        }  
+    }  
+  
+    public TextGenerator(String path, RandomGenerator randomGenerator, long count, int min, int max)  
+    {  
+        m_path = path;  
+        m_randomGenerator = randomGenerator;  
+        m_count = count;  
+        m_min = min;  
+        m_max = max;  
+    }  
+  
+    @Override  
+    public void run()  
+    {  
+        try (var bw = Files.newBufferedWriter(Path.of(m_path), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {  
+            LongStream.rangeClosed(0, m_count)  
+                    .forEach(i -> generateCallback(bw));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e.getMessage(), e);  
+        }  
+    }  
+}
+```
+
+**Anahtar Notlar:** Yukarıdaki örnekte `thread.join(duration)` çağrısı süreden dolayı sonlanmışsa`thread.isAlive()` çağrısına gelene kadar ilgili thread sonlanmış olabilir. Bu durum aralık çok çok küçük de olsa gerçekleşebilir (race condition). Pek çok örnekte (burada da) önemli bir durum değildir.
 
 **Sınıf Çalışması:** Klavyeden `b` girildiğinde `saat:dakika:saniye` biçiminde bir sayaç başlatan ve `e` girildiğinde sayacı durduran uygulamayı yazınız. Program `q` girildiğinde sonlanacaktır. Bu karakterler dışında değer girilmesi durumunda hiç bir şey yapılmayacaktır. Sayaç çalışıyorken  tekrar `b` basılırsa herhangi bir şey yapılmayacaktır. Sayaç her 'b' işleminde kaldığı yerden devam edecektir.
+
+**Anahtar Notlar:** Thread'ler algoritmik olarak iki gruba ayrılabilir: **I/O bound thread, CPU bound thread.** Bir thread zamanının çoğunu CPU'yu meşgul ederek yani pek bloke duruma gelmeden geçiriyorsa bu tip thread'lere `CPU bound thread` denir. Tersine bir thread zamanının çoğunu bloke olarak geçiriyorsa bu thread'lere `I/O bound thread` denir. Şüphesiz bu göreceli bir kavramdır. Hiç birisine girmeyen ya da her ikisi de girebilecek thread'ler de olabilir.
 
