@@ -18275,3 +18275,173 @@ class TextGenerator implements Runnable {
 
 **Anahtar Notlar:** Thread'ler algoritmik olarak iki gruba ayrılabilir: **I/O bound thread, CPU bound thread.** Bir thread zamanının çoğunu CPU'yu meşgul ederek yani pek bloke duruma gelmeden geçiriyorsa bu tip thread'lere `CPU bound thread` denir. Tersine bir thread zamanının çoğunu bloke olarak geçiriyorsa bu thread'lere `I/O bound thread` denir. Şüphesiz bu göreceli bir kavramdır. Hiç birisine girmeyen ya da her ikisi de girebilecek thread'ler de olabilir.
 
+Bir thread aşağıdaki durumlardan biri gerçekleştiğinde sonlanır:
+- Thread akışına ilişkin metodun sonlanması durumunda sonlanır. Şüphesiz en normal durum budur.
+- Thread daemon bir thread ise, thread'in ait olduğu process içerisindeki tüm non-daemon thread'ler sonlandığında sonlanır.
+- Process sonlandırıldığında sonlanır. Örneğin, Java için`System.exit` metodu herhangi bir noktada çağrıldığında process sonlanacağı için tüm thread'ler de sonlanır.
+- Thread içerisinde bir exception oluşursa ve yakalanamazsa ilgili thread sonlanır.
+
+**Dikkat edilirse bir thread'i doğrudan sonlandırmaya ilişkin bir metot yoktur.** Aslında Thread sınıfının stop isimli bir metodu başlangıçta bu iş tasarlanmıştı. Ancak bir thread'i doğrudan sonlandırmanın kritik işlemlerde çeşitli problemlere yol açabileceği dolayısıyla bu metot deprecated (for removal) yapıldı. Hatta bir çok sistemde şu anda çalışmamaktadır. Peki programcı bir thread'i başka bir thread içerisinden sonlandırmayı nasıl yapacaktır? Aslında sonlandırma işlemi doğrudan değil, mantıksal olarak yapılabilir. Yani, genel olarak bir thread, diğer thread'in normal sonlanması için gereken koşulları hazırlar. Bu durumda ilk akla gelen bir flag değerinin diğer thread'den değiştirilerek ilgili thread'in bu flag değerine göre sonlandırılmasını sağlamak biçiminde olabilir. 
+
+Aşağıdaki demo örneği inceleyiniz
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+  
+        new Thread(worker::demoWorkerThread).start();  
+        new Thread(worker::demoStopperThread).start();  
+    }  
+}  
+  
+  
+class DemoWorker {  
+    private boolean m_stopFlag;  
+  
+    public void demoStopperThread()  
+    {  
+        Console.readLine();  
+        m_stopFlag = true;  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        while (!m_stopFlag)  
+            ;  
+  
+        Console.writeLine("\nWorker thread ends!");  
+    }  
+}
+```
+
+Bu yöntemin üç tane tipik problemi olabilir: 
+- Derleyiciler genel olarak optimizasyonlarını uygulamanın multi threaded olabileceğine yönelik yapmazlar. Sanki uygulama single threaded bir uygulamaymış gibi yaparlar. Bu durumda bir değişkenin değerinin değişmediği ama kullanıldığı bir akış için, değere daha hızlı erişilebildiğinden register'larda saklayabilirler. Bu durumda o değişkenin değeri başka bir thread'de değiştirildiğinde diğer thread'de değişiklik fark edilemez. Bunun için derleyiciye ilgili `değişkenin değerini hep bellekten kullan` anlamına gelen **volatile** anahtar sözcüğü ile bildirim yapılabilir. Bu durumda derleyici `genel olarak` buradaki optimizasyonu yapmayabilir:
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+  
+        new Thread(worker::demoWorkerThread).start();  
+        new Thread(worker::demoStopperThread).start();  
+    }  
+}  
+  
+  
+class DemoWorker {  
+    private volatile boolean m_stopFlag;  
+  
+    public void demoStopperThread()  
+    {  
+        Console.readLine();  
+        m_stopFlag = true;
+    }
+  
+    public void demoWorkerThread()  
+    {  
+        while (!m_stopFlag) {
+	        //Do something
+        }              
+  
+        Console.writeLine("\nWorker thread ends!");  
+    }  
+}
+```
+- flag değerinin değiştirilmesi birden fazla makine komutu ile yapıldığında değiştirildiği anda hemen diğer akış tarafından görülemeyebilir. Bu durumda bu işlemin **atomic** bir biçimde yapılması gerekir.
+- İlgili thread, örneğin `join` yada `sleep` gibi thread'i bloke eden bir metot içerisindeyse bu durumda bloke olduğu sürece flag değerinin değiştiğini anlayamaz.
+
+Aslında bir thread'in **interrupt flag** denilen bir flag değeri vardır ve bu flag değeri thread başlatıldığında **mantıksal false** değerinde yani **reset** durumundadır. Thread sınıfının **interrupt** metodu interrupt flag değerini **set** duruma getirir yani **mantıksal true** değerine çeker. Bu işlem atomic bir biçimde yapılır. Yani bu `set veya reset` işlemi bitene kadar o flag değerine yönelik araya hiç bir işlem giremez. `sleep, join` gibi thread kavramına özgü, thread'i bloke eden metotlar bloke durumdayken interrupt flag değeri set edilirse veya interrupt flag değeri set edilmişken bu metotlara akış girerse, `InterruptedException` fırlatırlar ve **interrupt flag değerini reset ederler.** Ayrıca Thread sınıfının static **interrupted** ve non-static **isInterrupted** isimli iki metodu ile interrupt flag değerinin set edilip edilmediği test edilebilir. Bu iki metodun static ve non-static olmaları dışında farkı ileride ele alınacaktır.
+
+Bu durumda yukarıdaki demo örneğin aşağıdakiler gibi yapılması iyi bir tekniktir
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        while (!Thread.interrupted()) {  
+            //Do something  
+        }  
+          
+        Console.writeLine("\nWorker thread ends!");  
+    }  
+}
+```
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        while (!Thread.currentThread().isInterrupted()) {  
+            //Do something  
+        }  
+  
+        Console.writeLine("\nWorker thread ends!");  
+    }  
+}
+```
+
