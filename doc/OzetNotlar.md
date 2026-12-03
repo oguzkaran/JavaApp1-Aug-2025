@@ -18291,6 +18291,8 @@ package org.csystem.app;
 import com.karandev.io.util.console.Console;  
 import lombok.extern.slf4j.Slf4j;  
   
+import java.util.Random;  
+  
 @Slf4j  
 class Application {  
     public static void run(String[] args)  
@@ -18314,10 +18316,13 @@ class DemoWorker {
   
     public void demoWorkerThread()  
     {  
-        while (!m_stopFlag)  
-            ;  
+        long sum = 0;
   
-        Console.writeLine("\nWorker thread ends!");  
+        while (!m_stopFlag) {  
+            ++sum;  
+        }  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
     }  
 }
 ```
@@ -18330,6 +18335,8 @@ package org.csystem.app;
   
 import com.karandev.io.util.console.Console;  
 import lombok.extern.slf4j.Slf4j;  
+  
+import java.util.Random;  
   
 @Slf4j  
 class Application {  
@@ -18349,23 +18356,25 @@ class DemoWorker {
     public void demoStopperThread()  
     {  
         Console.readLine();  
-        m_stopFlag = true;
-    }
+        m_stopFlag = true;  
+    }  
   
     public void demoWorkerThread()  
     {  
-        while (!m_stopFlag) {
-	        //Do something
-        }              
+        long sum = 0;
   
-        Console.writeLine("\nWorker thread ends!");  
+        while (!m_stopFlag) {  
+            ++sum;  
+        }  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
     }  
 }
 ```
 - flag değerinin değiştirilmesi birden fazla makine komutu ile yapıldığında değiştirildiği anda hemen diğer akış tarafından görülemeyebilir. Bu durumda bu işlemin **atomic** bir biçimde yapılması gerekir.
 - İlgili thread, örneğin `join` yada `sleep` gibi thread'i bloke eden bir metot içerisindeyse bu durumda bloke olduğu sürece flag değerinin değiştiğini anlayamaz.
 
-Aslında bir thread'in **interrupt flag** denilen bir flag değeri vardır ve bu flag değeri thread başlatıldığında **mantıksal false** değerinde yani **reset** durumundadır. Thread sınıfının **interrupt** metodu interrupt flag değerini **set** duruma getirir yani **mantıksal true** değerine çeker. Bu işlem atomic bir biçimde yapılır. Yani bu `set veya reset` işlemi bitene kadar o flag değerine yönelik araya hiç bir işlem giremez. `sleep, join` gibi thread kavramına özgü, thread'i bloke eden metotlar bloke durumdayken interrupt flag değeri set edilirse veya interrupt flag değeri set edilmişken bu metotlara akış girerse, `InterruptedException` fırlatırlar ve **interrupt flag değerini reset ederler.** Ayrıca Thread sınıfının static **interrupted** ve non-static **isInterrupted** isimli iki metodu ile interrupt flag değerinin set edilip edilmediği test edilebilir. Bu iki metodun static ve non-static olmaları dışında farkı ileride ele alınacaktır.
+Aslında bir thread'in **interrupt flag** denilen bir flag değeri vardır ve bu flag değeri thread başlatıldığında **mantıksal false** değerinde yani **reset** durumundadır. Thread sınıfının **interrupt** metodu interrupt flag değerini **set** duruma getirir yani **mantıksal true** değerine çeker. Bu işlem atomic bir biçimde yapılır. Yani bu `set veya reset` işlemi bitene kadar o flag değerine yönelik araya hiç bir işlem giremez. `sleep, join` gibi **thread'e özgü, thread'i bloke eden metotlar bloke durumdayken** interrupt flag değeri set edilirse veya interrupt flag değeri set edilmişken bu metotlara akış girerse, `InterruptedException` fırlatırlar ve **interrupt flag değerini reset ederler.** Ayrıca Thread sınıfının static **interrupted** ve non-static **isInterrupted** isimli iki metodu ile interrupt flag değerinin set edilip edilmediği test edilebilir. Bu iki metodun static ve non-static olmaları dışında farkı ileride ele alınacaktır.
 
 Bu durumda yukarıdaki demo örneğin aşağıdakiler gibi yapılması iyi bir tekniktir
 
@@ -18380,14 +18389,12 @@ class Application {
     public static void run(String[] args)  
     {  
         var worker = new DemoWorker();  
-  
         var workerThread = new Thread(worker::demoWorkerThread);  
   
         workerThread.start();  
         new Thread(() -> worker.demoStopperThread(workerThread)).start();  
     }  
 }  
-  
   
 class DemoWorker {  
     public void demoStopperThread(Thread workerThread)  
@@ -18398,11 +18405,12 @@ class DemoWorker {
   
     public void demoWorkerThread()  
     {  
-        while (!Thread.interrupted()) {  
-            //Do something  
-        }  
+        long sum = 0;  
+  
+        while (!Thread.interrupted())  
+            ++sum;  
           
-        Console.writeLine("\nWorker thread ends!");  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
     }  
 }
 ```
@@ -18418,14 +18426,12 @@ class Application {
     public static void run(String[] args)  
     {  
         var worker = new DemoWorker();  
-  
         var workerThread = new Thread(worker::demoWorkerThread);  
   
         workerThread.start();  
         new Thread(() -> worker.demoStopperThread(workerThread)).start();  
     }  
 }  
-  
   
 class DemoWorker {  
     public void demoStopperThread(Thread workerThread)  
@@ -18436,12 +18442,419 @@ class DemoWorker {
   
     public void demoWorkerThread()  
     {  
-        while (!Thread.currentThread().isInterrupted()) {  
-            //Do something  
-        }  
+        long sum = 0;  
   
-        Console.writeLine("\nWorker thread ends!");  
+        while (!Thread.currentThread().isInterrupted())   
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
     }  
 }
 ```
+
+Aşağıdaki demo örnekte sleep metodu InterruptedException fırlattığından döngüden çıkılmıştır. Örnekte, sleep metodu interrupt flag değerini reset ettiği için akış ikinci döngüye de girecektir
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+import java.util.Random;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        long sum = 0;  
+  
+        try {  
+            while (true) {  
+                ++sum;  
+                Thread.sleep(500);  
+            }  
+        }  
+        catch (InterruptedException e) {  
+            Console.writeLine("\nWorker thread ends!sum:%d", sum);  
+        }  
+        while (!Thread.interrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
+    }  
+}
+```
+
+
+Aşağıdaki demo örneği inceleyiniz
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+import org.csystem.util.thread.ThreadUtil;  
+  
+import java.util.Random;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+        var waitingResultThread = new Thread(() -> worker.demoWaitingResultThread(workerThread));  
+  
+        waitingResultThread.start();  
+  
+        new Thread(() -> worker.demoWaitingStopperThread(waitingResultThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    private long m_sum;  
+  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWaitingStopperThread(Thread waitingThread)  
+    {  
+        ThreadUtil.sleep(5000);  
+        waitingThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        try {  
+            while (true) {  
+                ++m_sum;  
+                Thread.sleep(500);  
+            }  
+        }  
+        catch (InterruptedException e) {  
+            Console.writeLine("\nWorker thread ends!");  
+        }  
+    }  
+  
+    public void demoWaitingResultThread(Thread workerThread)  
+    {  
+        try {  
+            workerThread.join();  
+            Console.writeLine("\nNormal Termination -> sum:%d", m_sum);  
+        }  
+        catch (InterruptedException e) {  
+            Console.writeLine("\nInterrupted -> sum:%d", m_sum);  
+        }  
+    }  
+}
+```
+
+Thread sınıfının `isInterrupted` metodu interrupt flag değeri set durumdayken (yani true döndüğünde), interrupt flag değerini reset etmez.
+
+Aşağıdaki demo örnekte thread interrupt edildikten sonra ikinci döngüye girmez
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        long sum = 0;  
+  
+        while (!Thread.currentThread().isInterrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
+  
+        while (!Thread.currentThread().isInterrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
+    }  
+}
+```
+
+Thread sınıfının `interrupted` metodu interrupt flag değeri set durumdayken (yani true döndüğünde), interrupt flag değerini reset eder.
+
+Aşağıdaki demo örnekte thread interrupt edildikten sonra ikinci döngüye girmez
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        long sum = 0;  
+  
+        while (!Thread.interrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
+  
+        while (!Thread.currentThread().isInterrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends!sum:%d", sum);  
+    }  
+}
+```
+
+
+**Anahtar Notlar:** sleep, join, interrupted, isInterrupted gibi interrupt flag değerine bakan metotlara `thread cancellation point` de denilmektedir. `thread cancellation point` aslında Unix/Linux dünyasına özgü bir terimdir. Java'da da benzer şekilde çalıştığından son yıllarda bu terim kullanılmaktadır.
+
+Aşağıdaki demo örnekte demoWorkerThread metoduna ilişkin thread diğer thread tarafından sonlandırılamaz. Örnek özelinde thread'in sonlanabilmesi için tek koşul process'in sonlanmasıdır
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    private long m_sum;  
+  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        while (true)  
+            ++m_sum;  
+    }  
+}
+```
+
+Aşağıdaki demo örnekte demoWorkerThread metoduna ilişkin thread, demoStopperThread metoduna ilişkin thread sonlandığında sonlanır. Çünkü, daemon olarak yaratılmıştır
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.setDaemon(true);  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    private long m_sum;  
+  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.writeLine("sum:%d", m_sum);  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.writeLine("sum:%d", m_sum);  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        while (true)  
+            ++m_sum;  
+    }  
+}
+```
+
+Aşağıdaki demo örneği inceleyiniz ve yorumlayınız
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        long sum = 0;  
+  
+        try {  
+            while (!Thread.interrupted()) {  
+                ++sum;  
+                Thread.sleep(5);  
+            }  
+        }  
+        catch (InterruptedException ignore) {  
+            Console.writeLine("\nWorker thread ends-1!sum:%d", sum);  
+        }  
+  
+        while (!Thread.currentThread().isInterrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends-2!sum:%d", sum);  
+    }  
+}
+```
+
+Aşağıdaki demo örneği inceleyiniz ve yorumlayınız
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        var worker = new DemoWorker();  
+        var workerThread = new Thread(worker::demoWorkerThread);  
+  
+        workerThread.start();  
+        new Thread(() -> worker.demoStopperThread(workerThread)).start();  
+    }  
+}  
+  
+class DemoWorker {  
+    public void demoStopperThread(Thread workerThread)  
+    {  
+        Console.readLine();  
+        workerThread.interrupt();  
+        Console.readLine();  
+        workerThread.interrupt();  
+    }  
+  
+    public void demoWorkerThread()  
+    {  
+        long sum = 0;  
+  
+        try {  
+            while (!Thread.currentThread().isInterrupted()) {  
+                ++sum;  
+                Thread.sleep(5);  
+            }  
+        }  
+        catch (InterruptedException ignore) {  
+            Console.writeLine("\nWorker thread ends-1!sum:%d", sum);  
+        }  
+  
+        while (!Thread.interrupted())  
+            ++sum;  
+  
+        Console.writeLine("\nWorker thread ends-2!sum:%d", sum);  
+    }  
+}
+```
+
+###### Executors
 
