@@ -18856,5 +18856,35 @@ class DemoWorker {
 }
 ```
 
+Bir thread'i kendi akışı içerisinde `interrupt` metodunu çağırması `(Thread.currentThread().interrupt() çağrısı)` anlamlı mıdır? Şüphesiz bir thread'in sonlandırmak ya da akışı yönetmek anlamında başka bir thread gibi interrupt flag değerini set etmesi anlamsızdır. Bu durum çoğu zaman (hatta neredeyse her zaman), akış içerisinde interrupt flag değerinin set durumuna bakan ve InterruptedException fırlatmasıyla birlikte interrupt flag değerini reset eden metotlar (sleep, join vb.) için interrupt flag değerinin set durumda bırakılması istendiğinde kullanılır. Tipik kullanıma yapay (pseudo) bir kod örneği şu şekildedir:
+
+```java
+try {
+	while (true) {
+		//...
+		<interrupt flag değerine bakan metot çağrısı> 
+		//...
+	}
+}
+catch (InterruptedException e) {
+	//...
+	Thread.currentThread().interrupt();
+}
+```
+
 ###### Executors
+
+Thread yaratılması işletim sistemi düzeyinde bir takım alt seviye işlemlerin yapılmasına yol açmaktadır. Bazı uygulamalarda çok fazla thread'in beraber yaratılması gerekebilmektedir. Örneğin multi-client bir server herhangi bir client'ın işlemi devam ederken başka bir client gelmesi durumunda da hizmet verebilmesi için her client'ın bağlantısından sonra o client için bir thread açmalıdır. İşte böyle bir durumda çok fazla client'ın bağlantı yapmaya çalışması, thread yaratılırken aşağı seviyeli işlemler dolayısıyla belirli bir yavaşlığa sebep olabilir. İşte böyle durumlarda bu maliyet için işletim sistemlerinin bazı yöntemleri bulunur. Bu yöntemler işletim sistemlerine göre değişiklik gösterebilmektedir. İşte Java 5 ile bu gibi durumlara yönelik işlemleri yapan sınıfları ve metotları içeren **executors** eklenmiştir. Executors ile tipik olarak **thread havuzları (thread pools)** oluşturulabilmektedir. Thread havuzları ile önceden yaratılmış thread'ler gerektiğinde start edilebilmektedir. Yani yukarıda anlatılan thread yaratma maliyeti daha işin başında yapılmaktadır. Bu durumda aşağı seviyeli (süphesiz yüksek seviyeli de) thread yaratma maliyeti minimalize edilmiş olur. Şüphesiz executors bu işlemi en nihayetinde işletim sisteminin sağladığı yöntemler ile yapmaktadır. Bu yöntemler Java programcısını doğrudan ilgilendirmemektedir. **Java programcısı açısından çoğu durumda klasik thread yerine executors kullanımı tercih edilmelidir.** O zaman Thread sınıfına neden ihtiyaç vardır? Thread sınıfının çeşitli metotları thread havuzlarında da kullanılabilmektedir. Şüphesiz thread havuzlarından alınan thread'ler de Java anlamında birer Thread'dir. Kısaca programcı açısından thread havuzları da arka planda Thread sınıfını kullanıyor olarak düşünülebilir. Executors çok geniş bir kütüphanedir ve pek çok işleme yönelik metotları ve sınıfları vardır. **Bir thread havuzu da ayrı bir thread'dir.**
+
+Executors ile `thread havuzu` oluşturmak için `Executors` sınıfının çeşitli static (factory) metotları kullanılabilmektedir. Burada ele alacağımız metotları şunlardır:
+
+**newSingleThreadExecutor:** Bu metot ile havuzda tek bir thread yaratılmış olur ve gerektiğinde kullanılabilir. Bu durumda yalnızca bir tane thread başlatılabilir. İkinci bir thread'in başlatılması durumunda diğer thread'in bitmesi beklenir. Yani havuzda aynı anda çalıştırılacak thread sayısı bir tanedir.
+
+**newFixedThreadPool:** Bu metot ile havuzda `n` tane thread yaratılmış olur. Burada n tane thread running durumundayken n + 1 ve yukarısındaki thread'ler başlatıldığında havuzdaki diğer thread'lerin bitmesi beklenir. Yani havuzda aynı anda çalıştırılacak thread sayısı n tanedir. Bu metodun bu n sayısını parametre olarak alan overload'u vardır.
+
+**newCachedThreadPool:** Bu metot ile teorik olarak thread havuzundan istenildiği kadar thread kullanılabilmektedir. Bu işlemi etkin bir şekilde yapacağını garanti eder. Şüphesiz, aynı anda yaratılmış thread sayısının işletim sistemi düzeyinde bir limiti vardır.
+
+Bu metotlar **ExecutorService** arayüz referansına geri dönerler. Bu üç metodun da kullanımına programcı senaryosuna göre karar verir. Eğer tek bir thread sürekli kullanılacaksa bu durumda `newFixedThreadPool(1)` çağrısı yerine `newSingleThreadExecutor()` çağrısı yapılması tavsiye edilir. Aslında thread havuzu da bir thread yardımıyla yönetilir. Genel olarak thread havuzu ile işlemler bittiğinde thread havuzuna ilişkin thread'in de sonlandırılması gerekir. Bu da ExecutorService arayüzünün **shutdown** metodu ile yapılabilir. shutdown metodu da asenkron olarak çalışır yani metot thread havuzu sonlanmadan sonlanır. Çağrıldığında eğer **execute/submit** edilmiş thread'ler varsa thread havuzu bu thread'ler sonlanıncaya kadar yok edilmez ancak yeni bir thread execute/submit edilemez. ExecutorService ile bir thread start etmek için tipik olarak iki tane metot kullanılır: **execute, submit**. 
+
+
 
