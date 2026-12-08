@@ -7033,18 +7033,17 @@ class Util {
 }
 ```
 
-
 ##### Invariance Covariance ve ContraVariance Kavramları
 
 Bunlar generic türler ve inheritance ilişkisinin kullanımını içeren ileri düzey kavramlardır. A ve B sınıfları arasında aşağıdaki gibi bir türetme ilişkisi olsun.
 
 ![variance-inheritance](./media/variance-inheritance.png)
 
-ve aşağıdaki gibi bir generic sınıf olsun
+ve aşağıdaki gibi bir generic UDT olsun
 
 ![variance-generic-class](./media/variance-generic-class.png)
 
-Java'da default olarak `X<B>` türünden bir referans `X<A>` türünden bir referansa doğrudan (implicit) atanamaz. Buradaki implicit conversion'ın yapılamamasına `invariance` denilmektedir. Bu durumda Java UDT'ler açısından default olarak invariant'dır.  Örneğin:
+Java'da default olarak `X<B>` türünden bir referans `X<A>` türünden bir referansa doğrudan (implicit) atanamaz. Buradaki implicit conversion'ın yapılamamasına `invariance` denilmektedir. Bu durumda Java, UDT'ler açısından default olarak invariant'dır.  Örneğin:
 
 ```java
 ArrayList<Integer> integers = new ArrayList<>();  
@@ -7054,7 +7053,7 @@ ArrayList<Integer> integers = new ArrayList<>();
 ArrayList<Number> number = integers; //error
 ```
 
-`X<B>` türünden bir referansın `X<A>` türünden bir referansa doğrudan (implicit) atanabilmesine `covariance` denir. Bu durumda `covariant` yapılabilmesi `? extends <taban tür>` sentaksı ile açılım yapılarak gerçekleştirilir. Örneğin.
+`X<B>` türünden bir referansın `X<? extends A>` türünden bir referansa doğrudan (implicit) atanabilmesine `covariance` denir. Bu durumda `covariant` yapılabilmesi `? extends <taban tür>` sentaksı ile açılım yapılarak gerçekleştirilir. Örneğin.
 
 ```java
 ArrayList<Integer> integers = new ArrayList<>();  
@@ -7064,7 +7063,7 @@ ArrayList<Integer> integers = new ArrayList<>();
 ArrayList<? extends Number> numbers = integers;
 ```
 
-Burada aslında bir üst sınır verilmiştir. Bu durumda numbers ile doğrudan add gibi collecion'a ekleme yapan metotlar çağrılamaz, get gibi geri dönüş değeri generic parametre türünden olan bir metot çağrılabilir. Çünkü burada add'in açılıma ilişkin parametresi doğrudan bir türü belirtmez. Yukarıdaki durumu daha genelleştirmek amaçlı aşağıdaki demo örneği inceleyiniz.
+Burada aslında bir üst sınır (upper bound) verilmiştir. Bu durumda numbers ile doğrudan add gibi collection'a ekleme yapan metotlar çağrılamaz, get gibi geri dönüş değeri generic parametre türünden olan bir metot çağrılabilir. Çünkü burada add'in açılıma ilişkin parametresi doğrudan bir türü belirtmez. Yukarıdaki durumu daha genelleştirmek amaçlı aşağıdaki demo örneği inceleyiniz.
 
 ```java
 package org.csystem.app;  
@@ -7103,7 +7102,7 @@ class X<T> {
 
 Buna göre aslında bu durum `read only` ya da `read safety` bir kullanımdır. 
 
-`X<A>` türünden bir referansın `X<B>` türünden bir referansa doğrudan (implicit) atanabilmesine `contravariance` denir. Bu durumda `contravariant` yapılabilmesi `? super <tür>` sentaksı ile açılım yapılarak gerçekleştirilir. Örneğin
+`X<A>` türünden bir referansın `X<? super B>` türünden bir referansa doğrudan (implicit) atanabilmesine `contravariance` denir. Bu durumda `contravariant` yapılabilmesi `? super <tür>` sentaksı ile açılım yapılarak gerçekleştirilir. Örneğin
 
 ```java
 package org.csystem.app;  
@@ -7125,8 +7124,7 @@ class Application {
 }
 ```
 
-
-Burada aslında bir alt sınır verilmiştir. Bu durumda integers ile add gibi bir metot çağrılabilir. Yukarıdaki durumu daha genelleştirmek amaçlı aşağıdaki demo örneği inceleyiniz.
+Burada aslında bir alt sınır (lower bound) verilmiştir. Bu durumda integers ile add gibi bir metot çağrılabilir. Yukarıdaki durumu daha genelleştirmek amaçlı aşağıdaki demo örneği inceleyiniz.
 
 ```java
 package org.csystem.app;  
@@ -7164,7 +7162,7 @@ class X<T> {
 
 Buna göre aslında bu durum `writable` ya da `writable friendly` bir kullanımdır. 
 
-Yukarıdaki kurallara göre `covariance` bir `producer (produce data)`, `contravariance ` ise bir `consumer (consume data)` olarak düşünülebilir. Pratikte bu kavrama `Get/Put principle` da denir. Ayrıca pek çok kaynakta bu kavram için `PECS (Producer Extends Consumer Super` terime de kullanılmaktadır.  
+Yukarıdaki kurallara göre `covariance` bir `producer (produce data)`, `contravariance ` ise bir `consumer (consume data)` olarak düşünülebilir. Pratikte bu kavrama `Get/Put principle` da denir. Ayrıca pek çok kaynakta bu kavram için `PECS (Producer Extends Consumer Super`) terimi de kullanılmaktadır.  
 
 Aşağıdaki metodu  ve test kodlarını inceleyiniz
 
@@ -7237,7 +7235,7 @@ public class NumberUtilCopyTest {
 }
 ```
 
-Java'da variance kavramının bu şekilde kullanımına `use-site variance` da denilmektedir. Bazı programlama dillerinde (örneğin Kotlin) covariance veya contravariance tü tanımlamasında (declaration site) belirlenebilmektedir. Java böyle bir bildirim yoktur. 
+Java'da variance kavramının bu şekilde kullanımına `use-site variance` da denilmektedir. Bazı programlama dillerinde (örneğin Kotlin) covariance veya contravariance tür tanımlamasında belirlenebilmektedir. Buna da  `declaration site variance` denilmektedir. Java'da `declaration site variance` yoktur.
 
 Java'da referans dizileri covariance özelliktedir. 
 
@@ -7259,6 +7257,24 @@ class Application {
 }
 ```
 
+Aşağıdaki örneği ve hataları inceleyiniz
+
+```java
+package org.csystem.app;  
+  
+import lombok.extern.slf4j.Slf4j;  
+  
+@Slf4j  
+class Application {  
+    public static void run(String[] args)  
+    {  
+        int [] a = {1, 2, 3, 4};  
+          
+        Number [] b = a; //error  
+        Number [] c = (Number[]) a; //error  
+    }  
+}
+```
 ##### Comparable Arayüzü
 
 Bu arayüz mantıksal olarak iki nesnesi sıraya sokulabilen (ordering) sınıflar tarafından bir convention olarak implemente edilir. Sıraya sokma işlemi yapan pek çok metot bu arayüzü destekleyen sınıflar türünden nesnelerin referanslarını alır ve arayüzün `compareTo` metodunu çağırarak karşılaştırmayı yapar. Bu karşılaştırmaya Java'da `natural comaprison` da denilmektedir. Bu durumda mantıksal olarak sıraya sokulabilecek kavramlara ilişkin sınıfların bu arayüzü desteklemesi tavsiye edilir. Bu arayüzü destekleyen sınıflara şunlar örnek olarak verilebilir: Sarmalayan sınıflar, String sınıfı, enum sınıfları vb.
@@ -18856,7 +18872,7 @@ class DemoWorker {
 }
 ```
 
-Bir thread'i kendi akışı içerisinde `interrupt` metodunu çağırması `(Thread.currentThread().interrupt() çağrısı)` anlamlı mıdır? Şüphesiz bir thread'in sonlandırmak ya da akışı yönetmek anlamında başka bir thread gibi interrupt flag değerini set etmesi anlamsızdır. Bu durum çoğu zaman (hatta neredeyse her zaman), akış içerisinde interrupt flag değerinin set durumuna bakan ve InterruptedException fırlatmasıyla birlikte interrupt flag değerini reset eden metotlar (sleep, join vb.) için interrupt flag değerinin set durumda bırakılması istendiğinde kullanılır. Tipik kullanıma yapay (pseudo) bir kod örneği şu şekildedir:
+Bir thread'in kendi akışı içerisinde `interrupt` metodunu çağırması `(Thread.currentThread().interrupt() çağrısı)` anlamlı mıdır? Şüphesiz bir thread'in sonlandırmak ya da akışı yönetmek anlamında başka bir thread gibi interrupt flag değerini set etmesi anlamsızdır. Bu durum çoğu zaman (hatta neredeyse her zaman), akış içerisinde interrupt flag değerinin set durumuna bakan ve InterruptedException fırlatmasıyla birlikte interrupt flag değerini reset eden metotlar (sleep, join vb.) için interrupt flag değerinin set durumda bırakılması istendiğinde kullanılır. Tipik kullanıma ilişkin yapay (pseudo) kod örneği şu şekildedir:
 
 ```java
 try {
@@ -18868,10 +18884,11 @@ try {
 }
 catch (InterruptedException e) {
 	//...
-	Thread.currentThread().interrupt();
+	Thread.currentThread().interrupt(); //**
 }
 ```
 
+Burada `**` ile belirtilen koddan sonra thread içerisinde interrupt flag değeri set durumunda olacaktır.
 ###### Executors
 
 Thread yaratılması işletim sistemi düzeyinde bir takım alt seviye işlemlerin yapılmasına yol açmaktadır. Bazı uygulamalarda çok fazla thread'in beraber yaratılması gerekebilmektedir. Örneğin multi-client bir server herhangi bir client'ın işlemi devam ederken başka bir client gelmesi durumunda da hizmet verebilmesi için her client'ın bağlantısından sonra o client için bir thread açmalıdır. İşte böyle bir durumda çok fazla client'ın bağlantı yapmaya çalışması, thread yaratılırken aşağı seviyeli işlemler dolayısıyla belirli bir yavaşlığa sebep olabilir. İşte böyle durumlarda bu maliyet için işletim sistemlerinin bazı yöntemleri bulunur. Bu yöntemler işletim sistemlerine göre değişiklik gösterebilmektedir. İşte Java 5 ile bu gibi durumlara yönelik işlemleri yapan sınıfları ve metotları içeren **executors** eklenmiştir. Executors ile tipik olarak **thread havuzları (thread pools)** oluşturulabilmektedir. Thread havuzları ile önceden yaratılmış thread'ler gerektiğinde start edilebilmektedir. Yani yukarıda anlatılan thread yaratma maliyeti daha işin başında yapılmaktadır. Bu durumda aşağı seviyeli (süphesiz yüksek seviyeli de) thread yaratma maliyeti minimalize edilmiş olur. Şüphesiz executors bu işlemi en nihayetinde işletim sisteminin sağladığı yöntemler ile yapmaktadır. Bu yöntemler Java programcısını doğrudan ilgilendirmemektedir. **Java programcısı açısından çoğu durumda klasik thread yerine executors kullanımı tercih edilmelidir.** O zaman Thread sınıfına neden ihtiyaç vardır? Thread sınıfının çeşitli metotları thread havuzlarında da kullanılabilmektedir. Şüphesiz thread havuzlarından alınan thread'ler de Java anlamında birer Thread'dir. Kısaca programcı açısından thread havuzları da arka planda Thread sınıfını kullanıyor olarak düşünülebilir. Executors çok geniş bir kütüphanedir ve pek çok işleme yönelik metotları ve sınıfları vardır. **Bir thread havuzu da ayrı bir thread'dir.**
@@ -18885,6 +18902,3 @@ Executors ile `thread havuzu` oluşturmak için `Executors` sınıfının çeşi
 **newCachedThreadPool:** Bu metot ile teorik olarak thread havuzundan istenildiği kadar thread kullanılabilmektedir. Bu işlemi etkin bir şekilde yapacağını garanti eder. Şüphesiz, aynı anda yaratılmış thread sayısının işletim sistemi düzeyinde bir limiti vardır.
 
 Bu metotlar **ExecutorService** arayüz referansına geri dönerler. Bu üç metodun da kullanımına programcı senaryosuna göre karar verir. Eğer tek bir thread sürekli kullanılacaksa bu durumda `newFixedThreadPool(1)` çağrısı yerine `newSingleThreadExecutor()` çağrısı yapılması tavsiye edilir. Aslında thread havuzu da bir thread yardımıyla yönetilir. Genel olarak thread havuzu ile işlemler bittiğinde thread havuzuna ilişkin thread'in de sonlandırılması gerekir. Bu da ExecutorService arayüzünün **shutdown** metodu ile yapılabilir. shutdown metodu da asenkron olarak çalışır yani metot thread havuzu sonlanmadan sonlanır. Çağrıldığında eğer **execute/submit** edilmiş thread'ler varsa thread havuzu bu thread'ler sonlanıncaya kadar yok edilmez ancak yeni bir thread execute/submit edilemez. ExecutorService ile bir thread start etmek için tipik olarak iki tane metot kullanılır: **execute, submit**. 
-
-
-
