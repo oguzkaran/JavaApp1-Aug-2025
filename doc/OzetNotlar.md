@@ -18901,4 +18901,397 @@ Executors ile `thread havuzu` oluşturmak için `Executors` sınıfının çeşi
 
 **newCachedThreadPool:** Bu metot ile teorik olarak thread havuzundan istenildiği kadar thread kullanılabilmektedir. Bu işlemi etkin bir şekilde yapacağını garanti eder. Şüphesiz, aynı anda yaratılmış thread sayısının işletim sistemi düzeyinde bir limiti vardır.
 
-Bu metotlar **ExecutorService** arayüz referansına geri dönerler. Bu üç metodun da kullanımına programcı senaryosuna göre karar verir. Eğer tek bir thread sürekli kullanılacaksa bu durumda `newFixedThreadPool(1)` çağrısı yerine `newSingleThreadExecutor()` çağrısı yapılması tavsiye edilir. Aslında thread havuzu da bir thread yardımıyla yönetilir. Genel olarak thread havuzu ile işlemler bittiğinde thread havuzuna ilişkin thread'in de sonlandırılması gerekir. Bu da ExecutorService arayüzünün **shutdown** metodu ile yapılabilir. shutdown metodu da asenkron olarak çalışır yani metot thread havuzu sonlanmadan sonlanır. Çağrıldığında eğer **execute/submit** edilmiş thread'ler varsa thread havuzu bu thread'ler sonlanıncaya kadar yok edilmez ancak yeni bir thread execute/submit edilemez. ExecutorService ile bir thread start etmek için tipik olarak iki tane metot kullanılır: **execute, submit**. 
+Bu metotlar **ExecutorService** arayüz referansına geri dönerler. Bu üç metodun da kullanımına programcı senaryosuna göre karar verir. Eğer tek bir thread sürekli kullanılacaksa bu durumda `newFixedThreadPool(1)` çağrısı yerine `newSingleThreadExecutor()` çağrısı yapılması tavsiye edilir. Aslında thread havuzu da bir thread yardımıyla yönetilir. Genel olarak thread havuzu ile işlemler bittiğinde thread havuzuna ilişkin thread'in de sonlandırılması gerekir. Bu da ExecutorService arayüzünün **shutdown** metodu ile yapılabilir. shutdown metodu da asenkron olarak çalışır yani metot thread havuzu sonlanmadan sonlanır. Çağrıldığında eğer **execute/submit** edilmiş thread'ler varsa thread havuzu bu thread'ler sonlanıncaya kadar yok edilmez ancak yeni bir thread execute/submit edilemez. ExecutorService ile bir thread start etmek için tipik olarak iki tane metot kullanılır: **execute, submit**. Bu metotlar aldıkları callback'ler ile thread'in başlamasını tetiklerler. Yani metotlar aldıkları calback'leri havuzdan aldıkları thread akışı içerisinde çalıştırırlar.
+
+execute metodunun geri dönüş değeri yoktur. Metot, callback olarak `Runnable` alır. Metodun geri dönüş değeri olmaması dolayısıyla tipik olarak bir thread'in başlatılıp işlemine devam etmesi ve o thread'le ilgili başka bir thread'de işlem yapılmamaması durumunda kullanılır (run & forget).
+
+Aşağıdaki örneği inceleyiniz
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+import org.csystem.util.string.StringUtil;  
+  
+import java.io.BufferedWriter;  
+import java.io.IOException;  
+import java.io.UncheckedIOException;  
+import java.nio.file.Files;  
+import java.nio.file.Path;  
+import java.nio.file.StandardOpenOption;  
+import java.util.Random;  
+import java.util.concurrent.ExecutorService;  
+import java.util.concurrent.Executors;  
+import java.util.random.RandomGenerator;  
+import java.util.stream.IntStream;  
+import java.util.stream.LongStream;  
+  
+import static com.karandev.io.util.console.CommandLineArgs.checkLengthEquals;  
+  
+@Slf4j  
+class Application {  
+    private static void createThreadCallback(ExecutorService threadPool, int i, String pathBase, long count, int min, int max)  
+    {  
+        var tg = new TextGenerator("%s-%d".formatted(pathBase, i + 1), new Random(), count, min, max);  
+  
+        threadPool.execute(tg);  
+    }  
+  
+    public static void run(String[] args)  
+    {  
+        try {  
+            checkLengthEquals(args.length, 5, "Wrong number of arguments");  
+            var numberOfFiles = Integer.parseInt(args[1]);  
+            var count = Long.parseLong(args[2]);  
+            var min = Integer.parseInt(args[3]);  
+            var max = Integer.parseInt(args[4]);  
+  
+            var executorService = Executors.newFixedThreadPool(numberOfFiles);  
+  
+            IntStream.range(0, numberOfFiles)  
+                    .forEach(i -> createThreadCallback(executorService, i, args[0], count, min, max));  
+  
+            executorService.shutdown();  
+  
+            Console.writeLine("run ends!...");  
+        }  
+        catch (NumberFormatException ignore) {  
+            Console.Error.writeLine("Invalid values!...");  
+        }  
+        catch (UncheckedIOException e) {  
+            Console.Error.writeLine("IO Error occurred :%s", e.getMessage());  
+        }  
+        catch (Exception e) {  
+            Console.Error.writeLine("Error occurred :%s", e.getMessage());  
+        }  
+    }  
+}  
+  
+class TextGenerator implements Runnable {  
+    private final String m_path;  
+    private final RandomGenerator m_randomGenerator;  
+    private final long m_count;  
+    private final int m_min;  
+    private final int m_max;  
+  
+    private void generateCallback(BufferedWriter bw)  
+    {  
+        try {  
+            bw.write("%s\r\n".formatted(StringUtil.randomTextTR(m_randomGenerator, m_randomGenerator.nextInt(m_min, m_max + 1))));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e);  
+        }  
+    }  
+  
+    public TextGenerator(String path, RandomGenerator randomGenerator, long count, int min, int max)  
+    {  
+        m_path = path;  
+        m_randomGenerator = randomGenerator;  
+        m_count = count;  
+        m_min = min;  
+        m_max = max;  
+    }  
+  
+    @Override  
+    public void run()  
+    {  
+        try (var bw = Files.newBufferedWriter(Path.of(m_path), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {  
+            LongStream.rangeClosed(0, m_count)  
+                    .forEach(i -> generateCallback(bw));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e.getMessage(), e);  
+        }  
+    }  
+}
+```
+
+
+submit metodunun geri dönüş değeri `Future<T>` arayüzü türündendir. Bu arayüz submit edilen thread'i temsil eder. `Future<T>` arayüzünün **get** metotları ile thread beklenebilir. Bu metodun parametresiz overload'u ilgili thread'in bitmesine kadar çağrıldığı akışı bloke eder.
+
+Aşağıdaki örneği inceleyiniz
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+import org.csystem.util.string.StringUtil;  
+  
+import java.io.BufferedWriter;  
+import java.io.IOException;  
+import java.io.UncheckedIOException;  
+import java.nio.file.Files;  
+import java.nio.file.Path;  
+import java.nio.file.StandardOpenOption;  
+import java.util.ArrayList;  
+import java.util.List;  
+import java.util.Random;  
+import java.util.concurrent.ExecutionException;  
+import java.util.concurrent.ExecutorService;  
+import java.util.concurrent.Executors;  
+import java.util.concurrent.Future;  
+import java.util.random.RandomGenerator;  
+import java.util.stream.IntStream;  
+import java.util.stream.LongStream;  
+  
+import static com.karandev.io.util.console.CommandLineArgs.checkLengthEquals;  
+  
+@Slf4j  
+class Application {  
+    private static void createThreadCallback(ExecutorService threadPool, int i, String pathBase, long count, int min, int max, List<Future<?>> threads)  
+    {  
+        var tg = new TextGenerator("%s-%d".formatted(pathBase, i + 1), new Random(), count, min, max);  
+        var future = threadPool.submit(tg);  
+  
+        threads.add(future);  
+    }  
+  
+    private static void getFutureCallback(Future<?> future)  
+    {  
+        try {  
+            future.get();  
+        }  
+        catch (InterruptedException | ExecutionException ignore) {  
+  
+        }  
+    }  
+  
+    private static void printLengthCallback(int i, String pathBase)  
+    {  
+        try {  
+            var path = Path.of("%s-%d".formatted(pathBase, i + 1));  
+  
+            Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));  
+        }  
+        catch (IOException e) {  
+            Console.Error.writeLine("IO error occurred while printing size:%s", e.getMessage());  
+        }  
+    }  
+  
+    public static void run(String[] args)  
+    {  
+        try {  
+            checkLengthEquals(args.length, 5, "Wrong number of arguments");  
+            var numberOfFiles = Integer.parseInt(args[1]);  
+            var count = Long.parseLong(args[2]);  
+            var min = Integer.parseInt(args[3]);  
+            var max = Integer.parseInt(args[4]);  
+            var futures = new ArrayList<Future<?>>();  
+            var executorService = Executors.newFixedThreadPool(numberOfFiles);  
+  
+            IntStream.range(0, numberOfFiles)  
+                    .forEach(i -> createThreadCallback(executorService, i, args[0], count, min, max, futures));  
+  
+            futures.forEach(Application::getFutureCallback);  
+            IntStream.range(0, numberOfFiles).forEach(i -> printLengthCallback(i, args[0]));  
+            executorService.shutdown();  
+        }  
+        catch (NumberFormatException ignore) {  
+            Console.Error.writeLine("Invalid values!...");  
+        }  
+        catch (UncheckedIOException e) {  
+            Console.Error.writeLine("IO Error occurred :%s", e.getMessage());  
+        }  
+        catch (Exception e) {  
+            Console.Error.writeLine("Error occurred :%s", e.getMessage());  
+        }  
+    }  
+}  
+  
+class TextGenerator implements Runnable {  
+    private final String m_path;  
+    private final RandomGenerator m_randomGenerator;  
+    private final long m_count;  
+    private final int m_min;  
+    private final int m_max;  
+  
+    private void generateCallback(BufferedWriter bw)  
+    {  
+        try {  
+            bw.write("%s\r\n".formatted(StringUtil.randomTextTR(m_randomGenerator, m_randomGenerator.nextInt(m_min, m_max + 1))));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e);  
+        }  
+    }  
+  
+    public TextGenerator(String path, RandomGenerator randomGenerator, long count, int min, int max)  
+    {  
+        m_path = path;  
+        m_randomGenerator = randomGenerator;  
+        m_count = count;  
+        m_min = min;  
+        m_max = max;  
+    }  
+  
+    @Override  
+    public void run()  
+    {  
+        try (var bw = Files.newBufferedWriter(Path.of(m_path), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {  
+            LongStream.rangeClosed(0, m_count)  
+                    .forEach(i -> generateCallback(bw));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e.getMessage(), e);  
+        }  
+    }  
+}
+```
+
+get metodunun iki parametreli overload'unun birinci parametresi ilgili thread'in bekleneceği maksimum süreyi (timeout) alır, ikinci parametresi ise birinci parametrede geçilen değerin biriminin belirlendiği TimeUnit türündendir.
+
+```java
+package org.csystem.app;  
+  
+import com.karandev.io.util.console.Console;  
+import lombok.extern.slf4j.Slf4j;  
+import org.csystem.util.string.StringUtil;  
+  
+import java.io.BufferedWriter;  
+import java.io.IOException;  
+import java.io.UncheckedIOException;  
+import java.nio.file.Files;  
+import java.nio.file.Path;  
+import java.nio.file.StandardOpenOption;  
+import java.util.ArrayList;  
+import java.util.List;  
+import java.util.Random;  
+import java.util.concurrent.*;  
+import java.util.random.RandomGenerator;  
+import java.util.stream.IntStream;  
+import java.util.stream.LongStream;  
+  
+import static com.karandev.io.util.console.CommandLineArgs.checkLengthEquals;  
+  
+@Slf4j  
+class Application {  
+    private static class FutureInfo {  
+        final TextGenerator textGenerator;  
+        final Future<?> future;  
+  
+        public FutureInfo(TextGenerator textGenerator, Future<?> future)  
+        {  
+            this.textGenerator = textGenerator;  
+            this.future = future;  
+        }  
+    }  
+    private static void createThreadCallback(ExecutorService threadPool, int i, String pathBase, long count, int min, int max, List<FutureInfo> threads)  
+    {  
+        var tg = new TextGenerator("%s-%d".formatted(pathBase, i + 1), new Random(), count, min, max);  
+        var future = threadPool.submit(tg);  
+  
+        threads.add(new FutureInfo(tg, future));  
+    }  
+  
+    private static void getFutureCallback(FutureInfo futureInfo, long duration)  
+    {  
+        var pathStr = futureInfo.textGenerator.getPath();  
+  
+        try {  
+            futureInfo.future.get(duration, TimeUnit.MILLISECONDS);  
+            var path = Path.of(pathStr);  
+  
+            Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));  
+        }  
+        catch (TimeoutException ignore) {  
+            Console.writeLine("Text generation for %s not completed yet", pathStr);  
+        }  
+        catch (InterruptedException | ExecutionException | IOException ignore) {  
+  
+        }  
+    }  
+  
+    private static void printLengthCallback(int i, String pathBase)  
+    {  
+        try {  
+            var path = Path.of("%s-%d".formatted(pathBase, i + 1));  
+  
+            Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));  
+        }  
+        catch (IOException e) {  
+            Console.Error.writeLine("IO error occurred while printing size:%s", e.getMessage());  
+        }  
+    }  
+  
+    public static void run(String[] args)  
+    {  
+        try {  
+            checkLengthEquals(args.length, 6, "Wrong number of arguments");  
+            var numberOfFiles = Integer.parseInt(args[1]);  
+            var count = Long.parseLong(args[2]);  
+            var min = Integer.parseInt(args[3]);  
+            var max = Integer.parseInt(args[4]);  
+            var duration = Long.parseLong(args[5]);  
+            var futures = new ArrayList<FutureInfo>();  
+            var executorService = Executors.newCachedThreadPool(); //Executors.newFixedThreadPool(numberOfFiles * 2);  
+  
+            IntStream.range(0, numberOfFiles)  
+                    .forEach(i -> createThreadCallback(executorService, i, args[0], count, min, max, futures));  
+  
+            futures.forEach(fi -> executorService.execute(() -> getFutureCallback(fi, duration)));  
+            executorService.shutdown();  
+        }  
+        catch (NumberFormatException ignore) {  
+            Console.Error.writeLine("Invalid values!...");  
+        }  
+        catch (UncheckedIOException e) {  
+            Console.Error.writeLine("IO Error occurred :%s", e.getMessage());  
+        }  
+        catch (Exception e) {  
+            Console.Error.writeLine("Error occurred :%s", e.getMessage());  
+        }  
+    }  
+}  
+  
+class TextGenerator implements Runnable {  
+    private final String m_path;  
+    private final RandomGenerator m_randomGenerator;  
+    private final long m_count;  
+    private final int m_min;  
+    private final int m_max;  
+  
+    private void generateCallback(BufferedWriter bw)  
+    {  
+        try {  
+            bw.write("%s\r\n".formatted(StringUtil.randomTextTR(m_randomGenerator, m_randomGenerator.nextInt(m_min, m_max + 1))));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e);  
+        }  
+    }  
+  
+    public TextGenerator(String path, RandomGenerator randomGenerator, long count, int min, int max)  
+    {  
+        m_path = path;  
+        m_randomGenerator = randomGenerator;  
+        m_count = count;  
+        m_min = min;  
+        m_max = max;  
+    }  
+  
+    public String getPath()  
+    {  
+        return m_path;  
+    }  
+  
+    @Override  
+    public void run()  
+    {  
+        try (var bw = Files.newBufferedWriter(Path.of(m_path), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {  
+            LongStream.rangeClosed(0, m_count)  
+                    .forEach(i -> generateCallback(bw));  
+        }  
+        catch (IOException e) {  
+            throw new UncheckedIOException(e.getMessage(), e);  
+        }  
+    }  
+}
+```
+
+
+
+
+
