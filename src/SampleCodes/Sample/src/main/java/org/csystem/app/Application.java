@@ -12,11 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Random;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.*;
 import java.util.random.RandomGenerator;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
@@ -25,52 +23,57 @@ import static com.karandev.io.util.console.CommandLineArgs.checkLengthEquals;
 
 @Slf4j
 class Application {
-    private static void createThreadCallback(ExecutorService threadPool, int i, String pathBase, long count, int min, int max, List<Future<?>> threads)
+    private static class FutureInfo {
+        final TextGenerator textGenerator;
+        final Future<Optional<TextGenerator.FileInfo>> future;
+
+        public FutureInfo(TextGenerator textGenerator, Future<Optional<TextGenerator.FileInfo>> future)
+        {
+            this.textGenerator = textGenerator;
+            this.future = future;
+        }
+    }
+
+    private static void createThreadCallback(ExecutorService threadPool, int i, String pathBase, long count, int min, int max, List<FutureInfo> threads)
     {
         var tg = new TextGenerator("%s-%d".formatted(pathBase, i + 1), new Random(), count, min, max);
         var future = threadPool.submit(tg);
 
-        threads.add(future);
+        threads.add(new FutureInfo(tg, future));
     }
 
-    private static void getFutureCallback(Future<?> future)
+    private static void getFutureCallback(FutureInfo futureInfo, long duration)
     {
         try {
-            future.get();
+            var fileInfoOpt = futureInfo.future.get(duration, TimeUnit.MILLISECONDS);
+
+            fileInfoOpt.ifPresentOrElse(fi -> Console.writeLine("Size of %s:%d", fi.path, fi.size),
+                    () -> Console.writeLine("Exception occurred in current thread!"));
+        }
+        catch (TimeoutException ignore) {
+            Console.writeLine("Text generation for %s not completed yet", futureInfo.textGenerator.getPath());
         }
         catch (InterruptedException | ExecutionException ignore) {
 
         }
     }
 
-    private static void printLengthCallback(int i, String pathBase)
-    {
-        try {
-            var path = Path.of("%s-%d".formatted(pathBase, i + 1));
-
-            Console.writeLine("Size of %s:%d", path.getFileName(), Files.size(path));
-        }
-        catch (IOException e) {
-            Console.Error.writeLine("IO error occurred while printing size:%s", e.getMessage());
-        }
-    }
-
     public static void run(String[] args)
     {
         try {
-            checkLengthEquals(args.length, 5, "Wrong number of arguments");
+            checkLengthEquals(args.length, 6, "Wrong number of arguments");
             var numberOfFiles = Integer.parseInt(args[1]);
             var count = Long.parseLong(args[2]);
             var min = Integer.parseInt(args[3]);
             var max = Integer.parseInt(args[4]);
-            var futures = new ArrayList<Future<?>>();
-            var executorService = Executors.newFixedThreadPool(numberOfFiles);
+            var duration = Long.parseLong(args[5]);
+            var futures = new ArrayList<FutureInfo>();
+            var executorService = Executors.newFixedThreadPool(numberOfFiles * 2);
 
             IntStream.range(0, numberOfFiles)
                     .forEach(i -> createThreadCallback(executorService, i, args[0], count, min, max, futures));
 
-            futures.forEach(Application::getFutureCallback);
-            IntStream.range(0, numberOfFiles).forEach(i -> printLengthCallback(i, args[0]));
+            futures.forEach(fi -> executorService.execute(() -> getFutureCallback(fi, duration)));
             executorService.shutdown();
         }
         catch (NumberFormatException ignore) {
@@ -85,12 +88,23 @@ class Application {
     }
 }
 
-class TextGenerator implements Runnable {
-    private final String m_path;
+class TextGenerator implements Callable<Optional<TextGenerator.FileInfo>> {
+    private final Path m_path;
     private final RandomGenerator m_randomGenerator;
     private final long m_count;
     private final int m_min;
     private final int m_max;
+
+    public static class FileInfo {
+        public Path path;
+        public long size;
+
+        public FileInfo(Path path, long size)
+        {
+            this.path = path;
+            this.size = size;
+        }
+    }
 
     private void generateCallback(BufferedWriter bw)
     {
@@ -104,22 +118,34 @@ class TextGenerator implements Runnable {
 
     public TextGenerator(String path, RandomGenerator randomGenerator, long count, int min, int max)
     {
-        m_path = path;
+        m_path = Path.of(path);
         m_randomGenerator = randomGenerator;
         m_count = count;
         m_min = min;
         m_max = max;
     }
 
-    @Override
-    public void run()
+    public Path getPath()
     {
-        try (var bw = Files.newBufferedWriter(Path.of(m_path), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+        return m_path;
+    }
+
+    @Override
+    public Optional<FileInfo> call()
+    {
+        Optional<TextGenerator.FileInfo> fileInfoOpt;
+
+        try (var bw = Files.newBufferedWriter(m_path, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
             LongStream.rangeClosed(0, m_count)
                     .forEach(i -> generateCallback(bw));
+
+            fileInfoOpt = Optional.of(new FileInfo(m_path, Files.size(m_path)));
         }
         catch (IOException e) {
-            throw new UncheckedIOException(e.getMessage(), e);
+            fileInfoOpt = Optional.empty();
+            Console.Error.writeLine("IO Error occurred :%s", e.getMessage());
         }
+
+        return fileInfoOpt;
     }
 }
